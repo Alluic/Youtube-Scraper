@@ -13,6 +13,7 @@ def main() -> int:
     client = OllamaClient("http://127.0.0.1:11434", "gemma4:12b", logger)
     client.ensure_running()
     video = {
+        "video_id": "synthetic-smoke",
         "title": "Synthetic CPI and Treasury Market Update",
         "channel_title": "Fixture Research",
         "description": "A test discussion of inflation, policy rates, and bond duration.",
@@ -30,13 +31,17 @@ def main() -> int:
         ]
     )
     summary = client.summarize(video, transcript)
-    assert summary["creator_thesis"]
-    assert isinstance(summary["why_chains"], list)
-    assert isinstance(summary["assets"], list)
+    assert summary["creator_view"]["thesis"]
+    assert summary["claims"]
+    assert isinstance(summary["investor_setups"], list)
+    rendered = str(summary).casefold()
+    for prohibited in ("the user requested", "json schema", "transcript chunk"):
+        assert prohibited not in rendered
     print(
         "Ollama smoke test passed: "
         f"relevant={classification['is_relevant']} "
-        f"summary_confidence={summary['confidence']}"
+        f"claims={len(summary['claims'])} "
+        f"setups={len(summary['investor_setups'])}"
     )
     return 0
 

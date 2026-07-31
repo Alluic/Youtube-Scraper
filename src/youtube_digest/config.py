@@ -11,6 +11,7 @@ from typing import Any
 APP_DIR_NAME = "YoutubeFinanceDigest"
 KEYRING_SERVICE = "YoutubeFinanceDigest"
 KEYRING_TELEGRAM_USER = "telegram_bot_token"
+PERFORMANCE_PROFILES = ("balanced", "fast", "quality")
 
 
 def app_dir() -> Path:
@@ -28,6 +29,13 @@ class AppConfig:
     telegram_chat_id: str = ""
     ollama_url: str = "http://127.0.0.1:11434"
     ollama_model: str = "gemma4:12b"
+    analysis_model: str = "qwen2.5:7b"
+    synthesis_model: str | None = None
+    performance_profile: str = "balanced"
+    discovery_workers: int = 8
+    caption_workers: int = 3
+    caption_negative_ttl_hours: int = 6
+    duplicate_containment: float = 0.90
     timezone: str = "America/New_York"
     digest_time: str = "07:30"
     language: str = "en"
@@ -53,6 +61,32 @@ class AppConfig:
             if self.oauth_token_path
             else self.data_dir / "oauth_token.json"
         )
+        self.synthesis_model = self.synthesis_model or self.ollama_model
+        if self.performance_profile not in PERFORMANCE_PROFILES:
+            raise ValueError(
+                "performance_profile must be one of " + ", ".join(PERFORMANCE_PROFILES)
+            )
+        if not 1 <= self.discovery_workers <= 32:
+            raise ValueError("discovery_workers must be between 1 and 32")
+        if not 1 <= self.caption_workers <= 16:
+            raise ValueError("caption_workers must be between 1 and 16")
+        if self.caption_negative_ttl_hours < 0:
+            raise ValueError("caption_negative_ttl_hours must be non-negative")
+        if not 0.0 <= self.duplicate_containment <= 1.0:
+            raise ValueError("duplicate_containment must be between 0 and 1")
+
+    def models_for_profile(self, profile: str | None = None) -> tuple[str, str]:
+        selected = profile or self.performance_profile
+        if selected not in PERFORMANCE_PROFILES:
+            raise ValueError(
+                f"Unknown performance profile {selected!r}; "
+                f"choose from {', '.join(PERFORMANCE_PROFILES)}"
+            )
+        if selected == "quality":
+            return self.ollama_model, self.ollama_model
+        if selected == "fast":
+            return self.analysis_model, self.analysis_model
+        return self.analysis_model, str(self.synthesis_model)
 
     @property
     def config_path(self) -> Path:
@@ -107,6 +141,13 @@ def load_config(path: Path | None = None) -> AppConfig:
         telegram_chat_id=str(app.get("telegram_chat_id", "")),
         ollama_url=str(app.get("ollama_url", "http://127.0.0.1:11434")).rstrip("/"),
         ollama_model=str(app.get("ollama_model", "gemma4:12b")),
+        analysis_model=str(app.get("analysis_model", "qwen2.5:7b")),
+        synthesis_model=(str(app["synthesis_model"]) if app.get("synthesis_model") else None),
+        performance_profile=str(app.get("performance_profile", "balanced")),
+        discovery_workers=int(app.get("discovery_workers", 8)),
+        caption_workers=int(app.get("caption_workers", 3)),
+        caption_negative_ttl_hours=int(app.get("caption_negative_ttl_hours", 6)),
+        duplicate_containment=float(app.get("duplicate_containment", 0.90)),
         timezone=str(app.get("timezone", "America/New_York")),
         digest_time=str(app.get("digest_time", "07:30")),
         language=str(app.get("language", "en")),
@@ -144,6 +185,13 @@ def write_config(config: AppConfig) -> Path:
             f"telegram_chat_id = {_toml_string(config.telegram_chat_id)}",
             f"ollama_url = {_toml_string(config.ollama_url)}",
             f"ollama_model = {_toml_string(config.ollama_model)}",
+            f"analysis_model = {_toml_string(config.analysis_model)}",
+            f"synthesis_model = {_toml_string(config.synthesis_model)}",
+            f"performance_profile = {_toml_string(config.performance_profile)}",
+            f"discovery_workers = {config.discovery_workers}",
+            f"caption_workers = {config.caption_workers}",
+            f"caption_negative_ttl_hours = {config.caption_negative_ttl_hours}",
+            f"duplicate_containment = {config.duplicate_containment}",
             f"timezone = {_toml_string(config.timezone)}",
             f"digest_time = {_toml_string(config.digest_time)}",
             f"language = {_toml_string(config.language)}",
@@ -190,13 +238,9 @@ def interactive_configure() -> Path:
     current_path = target_dir / "config.toml"
     current = load_config(current_path) if current_path.exists() else AppConfig(data_dir=target_dir)
 
-    oauth_input = input(
-        f"Google OAuth client JSON [{current.oauth_client_path}]: "
-    ).strip()
+    oauth_input = input(f"Google OAuth client JSON [{current.oauth_client_path}]: ").strip()
     oauth_source = (
-        Path(oauth_input).expanduser().resolve()
-        if oauth_input
-        else current.oauth_client_path
+        Path(oauth_input).expanduser().resolve() if oauth_input else current.oauth_client_path
     )
     if not oauth_source or not oauth_source.exists():
         raise FileNotFoundError(f"OAuth client JSON not found: {oauth_source}")

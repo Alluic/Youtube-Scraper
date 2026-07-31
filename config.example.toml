@@ -6,7 +6,24 @@ oauth_client_path = "C:\\Users\\YOUR_USER\\AppData\\Local\\YoutubeFinanceDigest\
 oauth_token_path = "C:\\Users\\YOUR_USER\\AppData\\Local\\YoutubeFinanceDigest\\oauth_token.json"
 telegram_chat_id = "YOUR_CHAT_ID"
 ollama_url = "http://127.0.0.1:11434"
+# Model routing:
+#   balanced = analysis_model for analysis, synthesis_model for final synthesis
+#   fast     = analysis_model for every Ollama request
+#   quality  = ollama_model for every Ollama request
+# ollama_model remains the backward-compatible quality model and balanced
+# synthesis fallback when synthesis_model is omitted.
 ollama_model = "gemma4:12b"
+analysis_model = "qwen2.5:7b"
+synthesis_model = "gemma4:12b"
+performance_profile = "balanced"
+# Network work is bounded; SQLite writes remain on the pipeline's main thread.
+discovery_workers = 8
+caption_workers = 3
+# Recheck videos with no usable captions after this many hours.
+caption_negative_ttl_hours = 6
+# Require this fraction of the shorter normalized transcript to be contained
+# in the longer transcript before same-channel uploads are grouped.
+duplicate_containment = 0.90
 timezone = "America/New_York"
 digest_time = "07:30"
 language = "en"
