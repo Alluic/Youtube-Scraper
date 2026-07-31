@@ -27,7 +27,6 @@ duplicate_containment = 0.90
 timezone = "America/New_York"
 digest_time = "07:30"
 language = "en"
-whisper_model = "medium.en"
 transcript_retention_days = 30
 include_confidence = 0.70
 exclude_confidence = 0.85

@@ -26,7 +26,6 @@ from youtube_digest.telegram import TelegramClient
 from youtube_digest.transcripts import (
     TRANSCRIPT_NORMALIZATION_VERSION,
     TranscriptProvider,
-    WhisperTranscriber,
     atomic_write_transcript,
     is_transcript_contained,
     normalize_transcript,
@@ -716,15 +715,6 @@ def run_pipeline(
                 if removed_temp:
                     logger.info("Removed %s stale temporary artifact(s)", removed_temp)
 
-                cuda_ok, cuda_detail = WhisperTranscriber.cuda_runtime_diagnostic()
-                if cuda_ok:
-                    logger.info("Whisper CUDA preflight: %s", cuda_detail)
-                else:
-                    logger.warning(
-                        "Whisper CUDA preflight failed; CPU int8 mode will be used: %s",
-                        cuda_detail,
-                    )
-
                 resumed = _resume_nonterminal_failures(storage, config.max_attempts, logger)
                 if resumed:
                     logger.info("Resumed %s checkpointed video(s)", resumed)
@@ -872,7 +862,7 @@ def run_pipeline(
                         )
 
                 caption_candidates: list[dict[str, Any]] = []
-                whisper_needed: dict[str, dict[str, Any]] = {}
+                skipped_no_captions = 0
                 for row in storage.list_by_status(["classified"]):
                     video = _row_dict(row)
                     if _caption_negative_is_fresh(
@@ -880,10 +870,11 @@ def run_pipeline(
                         config.caption_negative_ttl_hours,
                     ):
                         logger.info(
-                            "Using cached no-caption result for %s",
+                            "Skipping %s: still no captions (cached result); "
+                            "will retry after the caption TTL",
                             _video_label(video),
                         )
-                        whisper_needed[str(video["video_id"])] = video
+                        skipped_no_captions += 1
                     else:
                         caption_candidates.append(video)
 
@@ -904,7 +895,7 @@ def run_pipeline(
                     checked_at = utc_now().isoformat()
                     if caption_result.error is not None:
                         logger.warning(
-                            "Caption retrieval failed for %s; using Whisper: %s",
+                            "Caption retrieval failed for %s; skipping until retry: %s",
                             video_id,
                             caption_result.error,
                         )
@@ -913,11 +904,11 @@ def run_pipeline(
                             caption_status="error",
                             caption_checked_at=checked_at,
                         )
-                        whisper_needed[video_id] = video
+                        skipped_no_captions += 1
                         continue
                     if caption_result.caption is None:
                         logger.info(
-                            "No usable English captions; Whisper required: %s",
+                            "No usable English captions; skipping until captions exist: %s",
                             _video_label(video),
                         )
                         storage.update_video(
@@ -925,7 +916,7 @@ def run_pipeline(
                             caption_status="missing",
                             caption_checked_at=checked_at,
                         )
-                        whisper_needed[video_id] = video
+                        skipped_no_captions += 1
                         continue
                     transcript_path, source = caption_result.caption
                     transcript = _read_transcript(str(transcript_path))
@@ -947,59 +938,12 @@ def run_pipeline(
                         _video_label(video),
                     )
 
-                if whisper_needed:
+                if skipped_no_captions:
                     logger.info(
-                        "Preparing Whisper fallback for %s video(s); unloading %s",
-                        len(whisper_needed),
-                        analysis_model,
+                        "Skipped %s video(s) with no usable captions; "
+                        "they stay classified and will be re-checked after the caption TTL",
+                        skipped_no_captions,
                     )
-                    analysis_ollama.unload()
-                    transcriber = WhisperTranscriber(config.whisper_model, logger)
-                    for index, video in enumerate(whisper_needed.values(), start=1):
-                        video_id = str(video["video_id"])
-                        try:
-                            logger.info(
-                                "Transcribing audio %s/%s: %s",
-                                index,
-                                len(whisper_needed),
-                                _video_label(video),
-                            )
-                            with transcript_provider.downloaded_audio(
-                                video_id,
-                                str(video["url"]),
-                            ) as audio:
-                                transcript = transcriber.transcribe(audio)
-                            transcript_path = transcript_provider.save_whisper(
-                                video_id,
-                                transcript,
-                            )
-                            normalized = _read_transcript(str(transcript_path))
-                            storage.update_video(
-                                video_id,
-                                status="transcript_ready",
-                                transcript_path=str(transcript_path),
-                                transcript_source=(
-                                    "whisper_" + config.whisper_model.replace(".", "_")
-                                ),
-                                transcript_hash=transcript_sha256(normalized),
-                                transcript_version=TRANSCRIPT_NORMALIZATION_VERSION,
-                                last_error=None,
-                            )
-                            storage.clear_stage_failure(video_id, "transcription")
-                            logger.info("Whisper transcript ready: %s", _video_label(video))
-                        except Exception as error:
-                            _record_stage_failure(
-                                storage,
-                                result,
-                                logger,
-                                video,
-                                "transcription",
-                                error,
-                                config.max_attempts,
-                                resume_status="classified",
-                            )
-                else:
-                    logger.info("No Whisper transcription was required")
 
                 duplicate_groups = _group_duplicate_transcripts(
                     storage,

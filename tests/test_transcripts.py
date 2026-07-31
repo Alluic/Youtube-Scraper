@@ -6,12 +6,10 @@ import pytest
 
 from youtube_digest.transcripts import (
     TranscriptProvider,
-    WhisperTranscriber,
     format_timestamp,
     is_transcript_contained,
     normalize_transcript,
     normalize_vtt,
-    normalized_whisper_segments,
     transcript_containment_score,
     transcript_sha256,
 )
@@ -116,17 +114,6 @@ def test_transcript_sha_is_stable_across_line_endings_and_legacy_normalization()
 
     assert digest == transcript_sha256(second)
     assert len(digest) == 64
-
-
-def test_whisper_normalization_preserves_spoken_repetition() -> None:
-    segments = [
-        SimpleNamespace(start=1.0, text="This matters."),
-        SimpleNamespace(start=2.0, text="This matters."),
-    ]
-
-    normalized = normalized_whisper_segments(segments)
-
-    assert normalized == "[00:00:01] This matters. This matters."
 
 
 def test_transcript_containment_uses_directional_five_gram_coverage() -> None:
@@ -262,44 +249,6 @@ def test_caption_retrieval_uses_automatic_english_when_manual_is_absent(
     assert FakeYoutubeDL.extract_calls == 1
 
 
-def test_downloaded_audio_context_always_removes_work_directory(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    class FakeYoutubeDL:
-        def __init__(self, options: dict[str, object]) -> None:
-            self.options = options
-
-        def __enter__(self) -> "FakeYoutubeDL":
-            return self
-
-        def __exit__(self, *_args: object) -> None:
-            pass
-
-        def download(self, _urls: list[str]) -> None:
-            output = Path(str(self.options["outtmpl"]).replace("%(ext)s", "webm"))
-            output.write_bytes(b"audio")
-
-    monkeypatch.setitem(
-        sys.modules,
-        "yt_dlp",
-        SimpleNamespace(YoutubeDL=FakeYoutubeDL),
-    )
-    transcript_dir = tmp_path / "transcripts"
-    temp_dir = tmp_path / "temp"
-    provider = TranscriptProvider(transcript_dir, temp_dir, "en", Logger())
-
-    with pytest.raises(RuntimeError, match="consumer failed"):
-        with provider.downloaded_audio("video-id", "https://youtube.test/watch") as audio:
-            work = audio.parent
-            assert audio.read_bytes() == b"audio"
-            assert work.exists()
-            raise RuntimeError("consumer failed")
-
-    assert not work.exists()
-    assert list(temp_dir.iterdir()) == []
-
-
 def test_caption_extraction_failure_propagates_and_cleans_temp_directory(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -332,85 +281,6 @@ def test_caption_extraction_failure_propagates_and_cleans_temp_directory(
     assert list(temp_dir.iterdir()) == []
 
 
-def test_audio_download_failure_propagates_and_cleans_temp_directory(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    class FailingYoutubeDL:
-        def __init__(self, _options: dict[str, object]) -> None:
-            pass
-
-        def __enter__(self) -> "FailingYoutubeDL":
-            return self
-
-        def __exit__(self, *_args: object) -> None:
-            pass
-
-        def download(self, _urls: list[str]) -> None:
-            raise RuntimeError("audio network failed")
-
-    monkeypatch.setitem(
-        sys.modules,
-        "yt_dlp",
-        SimpleNamespace(YoutubeDL=FailingYoutubeDL),
-    )
-    temp_dir = tmp_path / "temp"
-    provider = TranscriptProvider(tmp_path / "transcripts", temp_dir, "en", Logger())
-
-    with pytest.raises(RuntimeError, match="audio network failed"):
-        with provider.downloaded_audio("video-id", "https://youtube.test/watch"):
-            raise AssertionError("download failure should occur before yielding")
-
-    assert list(temp_dir.iterdir()) == []
-
-
 def test_timestamp_format() -> None:
     assert format_timestamp(0) == "00:00:00"
     assert format_timestamp(3723) == "01:02:03"
-
-
-def test_cuda_runtime_error_detection() -> None:
-    assert WhisperTranscriber._is_cuda_runtime_error(
-        RuntimeError("Library cublas64_12.dll is not found or cannot be loaded")
-    )
-    assert not WhisperTranscriber._is_cuda_runtime_error(
-        RuntimeError("Whisper returned an empty transcript.")
-    )
-
-
-def test_cuda_diagnostic_reports_absent_device(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setitem(
-        sys.modules,
-        "ctranslate2",
-        SimpleNamespace(get_cuda_device_count=lambda: 0),
-    )
-
-    available, message = WhisperTranscriber.cuda_runtime_diagnostic()
-
-    assert not available
-    assert "did not detect" in message
-
-
-def test_transcription_retries_on_cpu_after_lazy_cuda_failure() -> None:
-    class CudaModel:
-        def transcribe(self, *_args: object, **_kwargs: object) -> tuple[object, None]:
-            def segments() -> object:
-                raise RuntimeError("Library cublas64_12.dll is not found")
-                yield  # pragma: no cover
-
-            return segments(), None
-
-    class CpuModel:
-        def transcribe(self, *_args: object, **_kwargs: object) -> tuple[list[object], None]:
-            return [SimpleNamespace(start=1.0, text="CPU fallback worked.")], None
-
-    class TestTranscriber(WhisperTranscriber):
-        def _load(self) -> object:
-            return CudaModel() if self._device == "cuda" else CpuModel()
-
-    transcriber = TestTranscriber("medium.en", Logger())
-
-    transcript = transcriber.transcribe(Path("unused-audio.webm"))
-
-    assert transcriber._device == "cpu"
-    assert transcript == "[00:00:01] CPU fallback worked."

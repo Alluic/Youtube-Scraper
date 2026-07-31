@@ -107,39 +107,6 @@ def test_reanalyze_defaults_to_preview_and_requires_explicit_send(
     assert "reanalyzed=video-123 sent_messages=0" in output
 
 
-def test_missing_whisper_cuda_dlls_render_as_warning(
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    with monkeypatch.context() as cuda_patch:
-        cuda_patch.setattr(doctor.os, "name", "nt")
-        cuda_patch.setattr(
-            doctor,
-            "_windows_dll_available",
-            lambda _name: False,
-        )
-        warning = doctor._whisper_cuda_check()
-
-    assert warning.ok is True
-    assert warning.warning is True
-    assert "CPU fallback will be used" in warning.detail
-    assert "cublas64_12.dll" in warning.detail
-    assert "cudnn64_9.dll" in warning.detail
-
-    monkeypatch.setattr(
-        cli,
-        "load_config",
-        lambda: SimpleNamespace(log_dir=Path("unused")),
-    )
-    monkeypatch.setattr(cli, "configure_logging", lambda *_args: object())
-    monkeypatch.setattr(cli, "run_checks", lambda *_args: [warning])
-
-    exit_code = cli.main(["doctor"])
-
-    assert exit_code == 0
-    assert "[WARN] Whisper CUDA:" in capsys.readouterr().out
-
-
 class _FakeYouTubeService:
     def subscriptions(self) -> _FakeYouTubeService:
         return self
@@ -208,8 +175,6 @@ class _FakeOllamaClient:
 
 def _patch_external_doctor_checks(
     monkeypatch: pytest.MonkeyPatch,
-    *,
-    ffmpeg_path: str | None,
 ) -> None:
     _FakeOllamaClient.instances.clear()
     monkeypatch.setattr(doctor, "OllamaClient", _FakeOllamaClient)
@@ -220,26 +185,13 @@ def _patch_external_doctor_checks(
     )
     monkeypatch.setattr(doctor, "get_telegram_token", lambda: "fake-token")
     monkeypatch.setattr(doctor, "TelegramClient", _FakeTelegramClient)
-    monkeypatch.setattr(
-        doctor.shutil,
-        "which",
-        lambda executable: ffmpeg_path if executable == "ffmpeg" else None,
-    )
-    monkeypatch.setattr(
-        doctor,
-        "_whisper_cuda_check",
-        lambda: doctor.CheckResult("Whisper CUDA", True, "stubbed"),
-    )
 
 
 def test_doctor_checks_models_for_configured_profile(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    _patch_external_doctor_checks(
-        monkeypatch,
-        ffmpeg_path=r"C:\tools\ffmpeg.exe",
-    )
+    _patch_external_doctor_checks(monkeypatch)
     config = AppConfig(
         data_dir=tmp_path,
         telegram_chat_id="-123",
@@ -266,26 +218,3 @@ def test_doctor_checks_models_for_configured_profile(
     assert residency.warning is True
     assert "analysis-model: GPU, context 4096" in residency.detail
     assert "not currently resident: synthesis-model" in residency.detail
-
-
-@pytest.mark.parametrize(
-    ("ffmpeg_path", "expected_ok"),
-    ((r"C:\tools\ffmpeg.exe", True), (None, False)),
-)
-def test_doctor_reports_ffmpeg_availability(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    ffmpeg_path: str | None,
-    expected_ok: bool,
-) -> None:
-    _patch_external_doctor_checks(monkeypatch, ffmpeg_path=ffmpeg_path)
-    config = AppConfig(data_dir=tmp_path, telegram_chat_id="-123")
-
-    results = doctor.run_checks(config, logger=object())
-
-    ffmpeg = next(result for result in results if result.name == "FFmpeg")
-    assert ffmpeg.ok is expected_ok
-    if ffmpeg_path:
-        assert ffmpeg.detail == ffmpeg_path
-    else:
-        assert "Not found on PATH" in ffmpeg.detail

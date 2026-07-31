@@ -39,7 +39,6 @@ class AppConfig:
     timezone: str = "America/New_York"
     digest_time: str = "07:30"
     language: str = "en"
-    whisper_model: str = "medium.en"
     transcript_retention_days: int = 30
     include_confidence: float = 0.70
     exclude_confidence: float = 0.85
@@ -151,7 +150,6 @@ def load_config(path: Path | None = None) -> AppConfig:
         timezone=str(app.get("timezone", "America/New_York")),
         digest_time=str(app.get("digest_time", "07:30")),
         language=str(app.get("language", "en")),
-        whisper_model=str(app.get("whisper_model", "medium.en")),
         transcript_retention_days=int(app.get("transcript_retention_days", 30)),
         include_confidence=float(app.get("include_confidence", 0.70)),
         exclude_confidence=float(app.get("exclude_confidence", 0.85)),
@@ -195,7 +193,6 @@ def write_config(config: AppConfig) -> Path:
             f"timezone = {_toml_string(config.timezone)}",
             f"digest_time = {_toml_string(config.digest_time)}",
             f"language = {_toml_string(config.language)}",
-            f"whisper_model = {_toml_string(config.whisper_model)}",
             f"transcript_retention_days = {config.transcript_retention_days}",
             f"include_confidence = {config.include_confidence}",
             f"exclude_confidence = {config.exclude_confidence}",

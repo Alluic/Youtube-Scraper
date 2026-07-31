@@ -4,6 +4,12 @@ Date: 2026-07-31
 Basis: full source review (`src/youtube_digest/*.py`) plus measured timing from
 `%LOCALAPPDATA%\YoutubeFinanceDigest\logs\youtube-digest.log` (runs of 2026-07-30/31).
 
+> **Update (2026-07-31):** the Whisper transcription fallback has been removed
+> entirely. Videos without usable English captions are now skipped (logged, kept
+> `classified`, and re-checked after the 6-hour negative-caption TTL). Section
+> 1.4, the Whisper rows of the action table, and the Whisper/audio enhancement
+> ideas are retained below as historical context only and no longer apply.
+
 ---
 
 ## 1. What the logs actually show

@@ -13,11 +13,8 @@ YouTube OAuth subscriptions
      | include/ambiguous
      v
 3 caption workers -> rolling-cue normalization -> transcript SHA-256
-     | no caption (negative result cached for 6 hours)
+     | no caption: skipped; negative result cached for 6 hours
      v
-temporary audio + Whisper
-          |
-          v
 transcript-level classification for ambiguous videos
           |
           v
@@ -47,7 +44,7 @@ decision cards + linked appendix -> cached preview -> durable outbox -> Telegram
   a recorded Telegram message ID.
 - A canonical source and all duplicate children enter one digest batch, so all
   represented URLs transition to `delivered` together.
-- Audio and subtitle artifacts live only inside app-owned temporary directories
+- Subtitle artifacts live only inside app-owned temporary directories
   and are removed on every success and failure path. Stale temporary artifacts
   are purged only after the process lock is held.
 - Credentials and runtime data never use repository-relative paths.
@@ -116,17 +113,12 @@ per-stage attempt counter are stored separately.
 The pipeline:
 
 1. batches metadata classifications;
-2. obtains all available captions;
-3. unloads the analysis model once if any Whisper work is required;
-4. transcribes all missing-caption videos with one Whisper model instance; and
-5. reloads the analysis model implicitly, then unloads it only if a different
-   synthesis model is routed.
+2. obtains all available captions (videos without usable English captions stay
+   `classified` and are re-checked after the negative-caption TTL); and
+3. unloads the analysis model only if a different synthesis model is routed.
 
-This avoids holding Ollama and Whisper models in VRAM simultaneously. `doctor`
-checks configured Ollama models, queries `/api/ps` to report GPU, hybrid, CPU,
-or nonresident placement, checks FFmpeg, and validates both Whisper CUDA DLLs
-and the CTranslate2 runtime. Missing CUDA dependencies produce a warning and the
-run announces CPU `int8` mode before transcription begins.
+`doctor` checks configured Ollama models and queries `/api/ps` to report GPU,
+hybrid, CPU, or nonresident placement.
 
 ## Durable schema, caching, and restart
 

@@ -4,7 +4,7 @@ A private, Windows-native research pipeline that:
 
 1. reads new uploads from your YouTube subscriptions;
 2. selects finance, macroeconomics, investing, markets, and trading videos;
-3. obtains captions or transcribes audio locally;
+3. obtains English captions, skipping videos that have none;
 4. analyzes transcripts with a selectable local Ollama performance profile; and
 5. sends a source-grounded investor digest to Telegram.
 
@@ -16,15 +16,12 @@ only source code, safe configuration examples, documentation, and tests.
 - Windows 11
 - [Ollama](https://ollama.com/) with `qwen2.5:7b` and `gemma4:12b` for the
   default balanced profile
-- [FFmpeg](https://ffmpeg.org/) on `PATH` for yt-dlp audio fallbacks
 - NVIDIA GPU recommended; the configured fallback is an RTX 4060-class 8 GB GPU
 - Existing YouTube Data API OAuth desktop-client JSON
 - Existing Telegram bot token and destination chat ID
 - PowerShell and Git
 
-The project uses Python 3.12 through `uv`. Faster Whisper normally decodes
-downloaded media through PyAV, but FFmpeg is required for some HLS-only yt-dlp
-paths and is checked by `doctor`.
+The project uses Python 3.12 through `uv`.
 
 ## Install
 
@@ -144,7 +141,7 @@ uses an interactive-user principal.
 |---|---|
 | `youtube-digest configure` | Copy OAuth credentials, save settings, and store the Telegram token |
 | `youtube-digest auth` | Complete Google OAuth in the browser |
-| `youtube-digest doctor` | Check configured Ollama models and CPU/GPU residency, FFmpeg, Whisper CUDA dependencies, YouTube authentication, and Telegram |
+| `youtube-digest doctor` | Check configured Ollama models and CPU/GPU residency, YouTube authentication, and Telegram |
 | `youtube-digest run` | Resume from the durable watermark and deliver summaries |
 | `youtube-digest run --since 2026-07-29T12:00:00Z` | Override the discovery window |
 | `youtube-digest run --no-send` | Process and print without sending |
@@ -224,7 +221,7 @@ transcripts/            Versioned, hashed normalized transcript cache
 tmp/                    Temporary downloads
 ```
 
-Temporary audio and subtitle work directories are deleted after every attempt.
+Temporary subtitle work directories are deleted after every attempt.
 After the process lock is acquired, stale app-owned temporary artifacts from an
 interrupted run are purged. The database and transcript cache are not deleted or
 replaced by migrations or ordinary processing. Existing delivered rows are
@@ -283,14 +280,11 @@ Ollama hidden, but it cannot install Ollama or the model.
 ### GPU memory errors
 
 The balanced and fast profiles keep Qwen resident for analysis. The analysis
-model is explicitly unloaded before Whisper starts and before switching to a
-different synthesis model. `doctor` reports each resident Ollama model as GPU,
-hybrid CPU/GPU, or CPU and warns when a configured model is not currently
-resident. If Whisper CUDA DLLs or the CTranslate2 CUDA runtime cannot load,
-`doctor` and the run preflight emit an explicit CPU-mode warning; transcription
-then falls back to CPU `int8`, which is slower.
+model is explicitly unloaded before switching to a different synthesis model.
+`doctor` reports each resident Ollama model as GPU, hybrid CPU/GPU, or CPU and
+warns when a configured model is not currently resident.
 
-### Captions or audio fail
+### Captions fail
 
 Update `yt-dlp`:
 
@@ -321,7 +315,7 @@ uv run pytest
 ```
 
 The automated tests use fakes and temporary databases. They do not contact
-YouTube, Ollama, Telegram, or load Whisper.
+YouTube, Ollama, or Telegram.
 
 ## Financial-use boundary
 

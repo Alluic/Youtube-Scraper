@@ -1,15 +1,11 @@
 from __future__ import annotations
 
-import ctypes
-import os
-import shutil
 from dataclasses import dataclass
 from typing import Any
 
 from youtube_digest.config import AppConfig, get_telegram_token
 from youtube_digest.ollama_client import OllamaClient
 from youtube_digest.telegram import TelegramClient
-from youtube_digest.transcripts import WhisperTranscriber
 from youtube_digest.youtube import build_youtube_service
 
 
@@ -19,44 +15,6 @@ class CheckResult:
     ok: bool
     detail: str
     warning: bool = False
-
-
-def _windows_dll_available(name: str) -> bool:
-    if os.name != "nt":
-        return True
-    try:
-        ctypes.WinDLL(name)  # type: ignore[attr-defined]
-        return True
-    except OSError:
-        return False
-
-
-def _whisper_cuda_check() -> CheckResult:
-    if os.name != "nt":
-        return CheckResult(
-            "Whisper CUDA",
-            True,
-            "CUDA DLL preflight is Windows-specific; runtime fallback remains enabled.",
-            warning=True,
-        )
-    required = ("cublas64_12.dll", "cudnn64_9.dll")
-    missing = [name for name in required if not _windows_dll_available(name)]
-    if missing:
-        return CheckResult(
-            "Whisper CUDA",
-            True,
-            "CPU fallback will be used; unavailable DLLs: " + ", ".join(missing),
-            warning=True,
-        )
-    available, detail = WhisperTranscriber.cuda_runtime_diagnostic()
-    if not available:
-        return CheckResult(
-            "Whisper CUDA",
-            True,
-            f"CPU fallback will be used; {detail}",
-            warning=True,
-        )
-    return CheckResult("Whisper CUDA", True, detail)
 
 
 def _model_residency(
@@ -153,16 +111,6 @@ def run_checks(config: AppConfig, logger: Any) -> list[CheckResult]:
         results.append(_model_residency(ollama, configured_models))
     except Exception as exc:
         results.append(CheckResult("Ollama models", False, str(exc)))
-
-    ffmpeg = shutil.which("ffmpeg")
-    results.append(
-        CheckResult(
-            "FFmpeg",
-            bool(ffmpeg),
-            ffmpeg or "Not found on PATH; HLS-only audio downloads can fail.",
-        )
-    )
-    results.append(_whisper_cuda_check())
 
     try:
         service = build_youtube_service(config.oauth_token_path)

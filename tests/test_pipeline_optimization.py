@@ -362,11 +362,6 @@ def test_run_pipeline_no_send_renders_without_queueing_or_delivery(
     monkeypatch.setattr(pipeline, "OllamaClient", FakeOllama)
     monkeypatch.setattr(pipeline, "build_youtube_service", lambda _path: object())
     monkeypatch.setattr(pipeline, "YouTubeDiscovery", FakeDiscovery)
-    monkeypatch.setattr(
-        pipeline.WhisperTranscriber,
-        "cuda_runtime_diagnostic",
-        lambda: (True, "test runtime"),
-    )
     monkeypatch.setattr(pipeline, "render_digest_messages", fake_render)
 
     result = pipeline.run_pipeline(config, Logger(), no_send=True)
