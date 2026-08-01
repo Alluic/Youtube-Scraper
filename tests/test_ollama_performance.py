@@ -35,7 +35,7 @@ def _classification(video_id: str, confidence: float = 0.8) -> dict[str, Any]:
         "video_id": video_id,
         "is_relevant": True,
         "confidence": confidence,
-        "category": "finance",
+        "category": "investing",
         "reason": "Material market analysis",
         "core_topics": ["rates"],
     }
@@ -506,7 +506,7 @@ def test_batch_classification_exposes_missing_items_for_individual_fallback() ->
         "one": {
             "is_relevant": True,
             "confidence": 0.8,
-            "category": "finance",
+            "category": "investing",
             "reason": "Material market analysis",
             "core_topics": ["rates"],
         }
@@ -541,7 +541,7 @@ def test_batch_classification_salvages_valid_siblings_of_invalid_items() -> None
         "one": {
             "is_relevant": True,
             "confidence": 0.8,
-            "category": "finance",
+            "category": "investing",
             "reason": "Material market analysis",
             "core_topics": ["rates"],
         }

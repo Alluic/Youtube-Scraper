@@ -7,6 +7,8 @@ from typing import Any
 import pytest
 
 from youtube_digest.ollama_client import (
+    CLASSIFICATION_SCHEMA,
+    CREATOR_POSITIONS,
     PARTIAL_SCHEMA,
     PROMPT_VERSION,
     SCHEMA_VERSION,
@@ -14,6 +16,7 @@ from youtube_digest.ollama_client import (
     SUMMARY_SCHEMA,
     SYNTHESIS_SCHEMA,
     OllamaClient,
+    _pre_normalize_parsed,
     _validate_summary_semantics,
     _validate_synthesis_semantics,
 )
@@ -118,9 +121,9 @@ def _summary(*, with_setup: bool = True, with_level: bool = False) -> dict[str, 
 
 
 def test_v3_schema_and_artifact_versions_are_exposed() -> None:
-    assert PROMPT_VERSION == "4"
-    assert SCHEMA_VERSION == "3"
-    assert SUMMARY_ARTIFACT_VERSION == "prompt=4;schema=3;chunker=2"
+    assert PROMPT_VERSION == "5"
+    assert SCHEMA_VERSION == "4"
+    assert SUMMARY_ARTIFACT_VERSION == "prompt=5;schema=4;chunker=2"
     assert SUMMARY_SCHEMA is not PARTIAL_SCHEMA
     assert PARTIAL_SCHEMA["required"] == ["claims"]
     assert SUMMARY_SCHEMA["required"] == ["creator_view", "claims", "investor_setups"]
@@ -129,6 +132,49 @@ def test_v3_schema_and_artifact_versions_are_exposed() -> None:
     assert SYNTHESIS_SCHEMA["properties"]["market_signals"]["maxItems"] == 3
     assert SYNTHESIS_SCHEMA["properties"]["watch_items"]["maxItems"] == 3
     assert SYNTHESIS_SCHEMA["properties"]["ranked_video_ids"]["maxItems"] == 5
+
+
+def test_v4_schema_exposes_six_domains_and_actionable_fields() -> None:
+    categories = CLASSIFICATION_SCHEMA["properties"]["category"]["enum"]
+    assert categories == [
+        "macro",
+        "investing",
+        "trading",
+        "crypto",
+        "geopolitics",
+        "ai",
+        "mixed",
+        "not_relevant",
+    ]
+    setup_items = SUMMARY_SCHEMA["properties"]["investor_setups"]["items"]
+    assert "ticker" in setup_items["required"]
+    assert setup_items["properties"]["creator_position"]["enum"] == list(CREATOR_POSITIONS)
+    assert "creator_position" not in setup_items["required"]
+    claim_items = SUMMARY_SCHEMA["properties"]["claims"]["items"]
+    assert claim_items["properties"]["mentioned_tickers"]["maxItems"] == 4
+    assert "mentioned_tickers" not in claim_items["required"]
+
+
+def test_summary_with_creator_position_and_mentioned_tickers_validates() -> None:
+    summary = _summary()
+    summary["investor_setups"][0]["creator_position"] = "long"
+    summary["claims"][0]["mentioned_tickers"] = ["BTC-USD"]
+
+    _pre_normalize_parsed(summary)
+    OllamaClient._validate_required(summary, SUMMARY_SCHEMA)
+    _validate_summary_semantics(summary, TRANSCRIPT)
+
+
+def test_ticker_normalization_repairs_symbols_and_drops_junk() -> None:
+    summary = _summary()
+    setup = summary["investor_setups"][0]
+    setup["ticker"] = " btc-usd "
+    summary["claims"][0]["mentioned_tickers"] = ["aapl", "N/A", "not a ticker!!", "SPY"]
+
+    _pre_normalize_parsed(summary)
+
+    assert setup["ticker"] == "BTC-USD"
+    assert summary["claims"][0]["mentioned_tickers"] == ["AAPL", "SPY"]
 
 
 def test_mixed_setup_and_missing_setups_are_valid() -> None:

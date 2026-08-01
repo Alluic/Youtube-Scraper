@@ -3,7 +3,7 @@
 A private, Windows-native research pipeline that:
 
 1. reads new uploads from your YouTube subscriptions;
-2. selects finance, macroeconomics, investing, markets, and trading videos;
+2. selects macro, investing, trading, crypto, geopolitics, and AI videos;
 3. obtains English captions, skipping videos that have none;
 4. analyzes transcripts with a selectable local Ollama performance profile; and
 5. sends a source-grounded investor digest to Telegram.

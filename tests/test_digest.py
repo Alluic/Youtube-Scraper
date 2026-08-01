@@ -42,10 +42,11 @@ def setup(
     breaker: str = "Real rates rise while broad liquidity contracts",
     risk: str = "Policy support arrives later than expected",
     horizon: str = "cyclical",
+    creator_position: str | None = None,
     supporting_claim_ids: list[str] | None = None,
     levels: list[dict[str, str]] | None = None,
 ) -> dict[str, Any]:
-    return {
+    rendered = {
         "asset": asset,
         "ticker": ticker,
         "direction": direction,
@@ -59,6 +60,9 @@ def setup(
         "supporting_claim_ids": supporting_claim_ids or ["c1", "c2"],
         "speaker_stated_levels": levels or [],
     }
+    if creator_position is not None:
+        rendered["creator_position"] = creator_position
+    return rendered
 
 
 def v3_summary(
@@ -436,6 +440,39 @@ def test_action_board_consolidates_independent_channels_and_conflicts() -> None:
     assert "watch?v=bull" in board
     assert "watch?v=bear" in board
     assert "not personalized financial advice" in board
+
+
+def test_creator_position_renders_in_action_board_and_cards() -> None:
+    first = video_row(
+        "pos-one",
+        summary=v3_summary(setups=[setup(creator_position="long")]),
+    )
+    first["channel_title"] = "Channel A"
+    second = video_row(
+        "pos-two",
+        summary=v3_summary(setups=[setup(creator_position="long")]),
+    )
+    second["channel_title"] = "Channel B"
+
+    messages = render_digest_messages({}, [first, second])
+    combined = "\n".join(messages)
+
+    assert "creator long" in messages[0]  # action board header
+    assert "• <b>Bitcoin [BTCUSD]</b> · bullish · creator long" in combined
+
+
+def test_undisclosed_creator_position_is_not_rendered() -> None:
+    first = video_row("pos-one", summary=v3_summary(setups=[setup()]))
+    first["channel_title"] = "Channel A"
+    second = video_row(
+        "pos-two",
+        summary=v3_summary(setups=[setup(creator_position="not_disclosed")]),
+    )
+    second["channel_title"] = "Channel B"
+
+    combined = "\n".join(render_digest_messages({}, [first, second]))
+
+    assert "· creator" not in combined
 
 
 def test_urgent_setups_render_in_act_section_before_research() -> None:

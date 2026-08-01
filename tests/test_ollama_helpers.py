@@ -38,7 +38,7 @@ def test_schema_validation_rejects_wrong_types() -> None:
     invalid = {
         "is_relevant": "yes",
         "confidence": 0.8,
-        "category": "finance",
+        "category": "investing",
         "reason": "test",
         "core_topics": [],
     }
@@ -51,7 +51,7 @@ def test_schema_validation_enforces_bounds() -> None:
     invalid = {
         "is_relevant": True,
         "confidence": 0.8,
-        "category": "finance",
+        "category": "investing",
         "reason": "x" * 301,
         "core_topics": [],
     }
@@ -66,7 +66,7 @@ def test_batch_classification_returns_only_expected_unique_ids() -> None:
             result = {
                 "is_relevant": True,
                 "confidence": 0.8,
-                "category": "finance",
+                "category": "investing",
                 "reason": "Markets",
                 "core_topics": ["rates"],
             }

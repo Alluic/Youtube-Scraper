@@ -19,6 +19,7 @@ MAX_ACTION_GROUPS = 5
 MAX_APPENDIX_ENTRIES = 30
 
 _DIRECTIONS = {"bullish", "bearish", "mixed", "neutral"}
+_CREATOR_POSITIONS = {"long", "short", "reducing", "hedged", "watching"}
 _DIRECTION_MARKERS = {
     "bullish": "📈",
     "bearish": "📉",
@@ -129,6 +130,13 @@ def _normalize_direction(value: Any) -> str:
     if any(token in direction for token in ("mixed", "two-way", "two way", "uncertain")):
         return "mixed"
     return "neutral"
+
+
+def _creator_position(value: Any) -> str:
+    position = _content_text(value).casefold()
+    if not position or position == "not_disclosed":
+        return ""
+    return position if position in _CREATOR_POSITIONS else ""
 
 
 def _parse_summary(value: Any) -> dict[str, Any]:
@@ -648,6 +656,9 @@ def _setup_lines(
         horizon = ""
 
     lines = [f"• <b>{asset}</b> · {direction}"]
+    position = _creator_position(setup.get("creator_position"))
+    if position:
+        lines[0] += f" · creator {position}"
     lines.append(f"Driver → mechanism: {driver} → {mechanism}")
     lines.append(f"Watch: {trigger}")
     if confirmation and not compact:
@@ -841,6 +852,9 @@ def _action_board_block(group: Mapping[str, Any]) -> str:
     header = f"{marker} <b>{_display_asset(setup, 60)}</b> · {creator_label}"
     if horizon:
         header += f" · {horizon}"
+    position = _creator_position(setup.get("creator_position"))
+    if position:
+        header += f" · creator {position}"
     lines = [header]
     driver = _escaped_content(setup.get("driver"), 70, 120)
     mechanism = _escaped_content(setup.get("mechanism"), 70, 120)
