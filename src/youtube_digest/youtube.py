@@ -43,6 +43,56 @@ def parse_iso8601_duration(value: str | None) -> int | None:
     )
 
 
+_VIDEO_ID_RE = re.compile(r"^[A-Za-z0-9_-]{11}$")
+
+
+def extract_video_id(value: str) -> str:
+    """Accept a bare video ID or any common YouTube URL and return the ID."""
+
+    text = value.strip()
+    if _VIDEO_ID_RE.match(text):
+        return text
+    patterns = (
+        r"[?&]v=([A-Za-z0-9_-]{11})",
+        r"youtu\.be/([A-Za-z0-9_-]{11})",
+        r"/shorts/([A-Za-z0-9_-]{11})",
+        r"/embed/([A-Za-z0-9_-]{11})",
+        r"/live/([A-Za-z0-9_-]{11})",
+    )
+    for pattern in patterns:
+        match = re.search(pattern, text)
+        if match:
+            return match.group(1)
+    raise ValueError(f"Could not extract a YouTube video ID from: {value!r}")
+
+
+def fetch_video(service: Any, video_id: str) -> dict[str, Any]:
+    """Return the digest video dict for a single ID using the Data API."""
+
+    response = (
+        service.videos()
+        .list(part="snippet,contentDetails", id=video_id, maxResults=1)
+        .execute()
+    )
+    items = response.get("items", [])
+    if not items:
+        raise ValueError(f"Video not found or not accessible: {video_id}")
+    item = items[0]
+    snippet = item.get("snippet", {})
+    return {
+        "video_id": video_id,
+        "channel_id": snippet.get("channelId", ""),
+        "channel_title": snippet.get("channelTitle", ""),
+        "title": snippet.get("title", ""),
+        "description": snippet.get("description", ""),
+        "published_at": snippet.get("publishedAt", ""),
+        "duration_seconds": parse_iso8601_duration(
+            item.get("contentDetails", {}).get("duration")
+        ),
+        "url": VIDEO_URL.format(video_id=video_id),
+    }
+
+
 def authorize(client_secret_path: Path, token_path: Path) -> None:
     try:
         from google_auth_oauthlib.flow import InstalledAppFlow

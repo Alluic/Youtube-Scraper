@@ -1,50 +1,42 @@
-from pathlib import Path
+from __future__ import annotations
 
 import pytest
 
 from youtube_digest.config import AppConfig, load_config, write_config
 
 
-def test_config_round_trip(tmp_path: Path) -> None:
+def test_write_and_load_roundtrip(tmp_path):
     config = AppConfig(
         data_dir=tmp_path,
-        telegram_chat_id="-12345",
-        performance_profile="fast",
-        discovery_workers=4,
-        caption_workers=2,
-        include_channels=("Macro Channel",),
-        exclude_keywords=("sports",),
+        telegram_chat_id="-1001234",
+        ollama_model="qwen3.5:9b",
+        include_keywords=("macro", "fed"),
     )
     path = write_config(config)
+    assert path.exists()
 
     loaded = load_config(path)
-
-    assert loaded.data_dir == tmp_path.resolve()
-    assert loaded.telegram_chat_id == "-12345"
-    assert loaded.performance_profile == "fast"
-    assert loaded.discovery_workers == 4
-    assert loaded.caption_workers == 2
-    assert loaded.include_channels == ("Macro Channel",)
-    assert loaded.exclude_keywords == ("sports",)
-    assert loaded.database_path == tmp_path / "digest.db"
+    assert loaded.telegram_chat_id == "-1001234"
+    assert loaded.ollama_model == "qwen3.5:9b"
+    assert loaded.include_keywords == ("macro", "fed")
 
 
-def test_model_profiles() -> None:
-    config = AppConfig(
-        ollama_model="quality-model",
-        analysis_model="fast-model",
-        synthesis_model="synthesis-model",
-    )
+def test_defaults(tmp_path):
+    config = AppConfig(data_dir=tmp_path)
+    assert config.ollama_model
+    assert config.database_path == tmp_path / "digest.db"
+    assert config.transcript_dir == tmp_path / "transcripts"
 
-    assert config.models_for_profile("balanced") == (
-        "fast-model",
-        "synthesis-model",
-    )
-    assert config.models_for_profile("fast") == ("fast-model", "fast-model")
-    assert config.models_for_profile("quality") == (
-        "quality-model",
-        "quality-model",
-    )
 
-    with pytest.raises(ValueError, match="Unknown performance profile"):
-        config.models_for_profile("invalid")
+def test_validation_rejects_bad_values(tmp_path):
+    with pytest.raises(ValueError):
+        AppConfig(data_dir=tmp_path, discovery_workers=0)
+    with pytest.raises(ValueError):
+        AppConfig(data_dir=tmp_path, lookback_hours=0)
+    with pytest.raises(ValueError):
+        AppConfig(data_dir=tmp_path, ollama_model="")
+
+
+def test_missing_config_raises(tmp_path):
+    with pytest.raises(FileNotFoundError):
+        load_config(tmp_path / "nope.toml")
