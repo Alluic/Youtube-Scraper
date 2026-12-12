@@ -466,6 +466,7 @@ class TranscriptProvider:
         if not retrieved:
             return None
         normalized, source = retrieved
-        target = self.transcript_dir / f"{video_id}.txt"
+        safe_video_id = re.sub(r"[^A-Za-z0-9_-]", "_", video_id)
+        target = self.transcript_dir / f"{safe_video_id}.txt"
         atomic_write_transcript(target, normalized)
         return target, source
